@@ -103,7 +103,7 @@ func (h *HTTPHandler) refresh(w http.ResponseWriter, r *http.Request) {
 	writeData(w, http.StatusOK, map[string]any{"accessToken": tokens.AccessToken, "user": map[string]string{"id": user.ID, "email": user.Email}})
 }
 func (h *HTTPHandler) logout(w http.ResponseWriter, r *http.Request) {
-	cookie, _ := r.Cookie("refresh_token")
+	cookie, _ := r.Cookie(h.refreshCookieName())
 	if cookie != nil {
 		_ = h.service.Logout(r.Context(), cookie.Value)
 	}

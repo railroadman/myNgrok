@@ -221,8 +221,11 @@ func (c *Client) Connect(ctx context.Context, config Config, connected func(Conn
 		}
 		if messageType == websocket.MessageBinary {
 			frame, frameErr := parseBinaryFrame(data)
-			if frameErr != nil || frame.Type != requestBodyChunk {
+			if frameErr != nil {
 				return fmt.Errorf("invalid request body chunk: %w", frameErr)
+			}
+			if frame.Type != requestBodyChunk {
+				return fmt.Errorf("unexpected binary frame type %d", frame.Type)
 			}
 			pending, ok := pendingRequests[frame.RequestID]
 			if !ok {
