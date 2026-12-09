@@ -196,8 +196,12 @@ func TestSendRequestBodySplitsBinaryFrames(t *testing.T) {
 	sessions.Register(gateway.Session{ID: "ses_1", Outbound: outbound})
 	handler := NewPublicHandler("tunnel.example.test", NewRegistry(), sessions)
 	body := strings.Repeat("a", requestBodyChunkSize+5)
-	if err := handler.sendRequestBody(context.Background(), "ses_1", "req_1", strings.NewReader(body)); err != nil {
+	sent, err := handler.sendRequestBody(context.Background(), "ses_1", "req_1", strings.NewReader(body))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if sent != int64(requestBodyChunkSize+5) {
+		t.Fatalf("sent=%d", sent)
 	}
 	for sequence, expectedSize := range []int{requestBodyChunkSize, 5} {
 		message := <-outbound
@@ -329,5 +333,37 @@ func TestWithoutHopByHopHeadersFiltersConnectionNamedResponseHeader(t *testing.T
 	headers := withoutHopByHopHeaders(http.Header{"Connection": {"X-Remove"}, "X-Remove": {"secret"}, "X-Keep": {"ok"}})
 	if headers.Get("Connection") != "" || headers.Get("X-Remove") != "" || headers.Get("X-Keep") != "ok" {
 		t.Fatalf("headers=%#v", headers)
+	}
+}
+
+func TestPublicHandlerRecordsActualRequestBytesForChunkedBody(t *testing.T) {
+	registry := NewRegistry()
+	sessions := gateway.NewSessionManager()
+	outbound := make(chan gateway.OutboundMessage, 4)
+	sessions.Register(gateway.Session{ID: "ses_1", Outbound: outbound})
+	registry.Open(ActiveTunnel{ID: "tun_1", Subdomain: "demo123", SessionID: "ses_1"})
+	go func() {
+		var envelope struct {
+			Payload protocol.HTTPRequestPayload `json:"payload"`
+		}
+		if err := json.Unmarshal((<-outbound).Data, &envelope); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		<-outbound // body chunk
+		<-outbound // request end
+		sessions.DeliverResponse(envelope.Payload.RequestID, gateway.Response{StatusCode: http.StatusOK, Body: []byte("ok")})
+	}()
+	handler := NewPublicHandler("tunnel.example.test", registry, sessions)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodPost, "http://demo123.tunnel.example.test/", strings.NewReader("request payload"))
+	request.Host = "demo123.tunnel.example.test"
+	request.ContentLength = -1
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d", response.Code)
+	}
+	if got := registry.TrafficMetrics(); got.RequestBytes != 15 || got.ResponseBytes != 2 {
+		t.Fatalf("traffic=%#v", got)
 	}
 }

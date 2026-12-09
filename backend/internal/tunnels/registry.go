@@ -1,10 +1,16 @@
 package tunnels
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 // ActiveTunnel is the in-memory routing record used only while a tunnel is open.
 type ActiveTunnel struct {
 	ID, Subdomain, AgentID, UserID, SessionID, LocalAddress string
+	// ActiveThresholdBytes is the per-minute traffic a minute must exceed to
+	// count as active; <= 0 means DefaultActiveThresholdBytes.
+	ActiveThresholdBytes int64
 }
 
 type Registry struct {
@@ -13,6 +19,8 @@ type Registry struct {
 	byID        map[string]string
 	traffic     TrafficMetrics
 	perUser     map[string]TrafficMetrics
+	stats       map[string]*tunnelActivity
+	now         func() time.Time
 }
 
 type TrafficMetrics struct {
@@ -22,7 +30,7 @@ type TrafficMetrics struct {
 }
 
 func NewRegistry() *Registry {
-	return &Registry{bySubdomain: make(map[string]ActiveTunnel), byID: make(map[string]string), perUser: make(map[string]TrafficMetrics)}
+	return &Registry{bySubdomain: make(map[string]ActiveTunnel), byID: make(map[string]string), perUser: make(map[string]TrafficMetrics), stats: make(map[string]*tunnelActivity), now: time.Now}
 }
 
 func (r *Registry) Open(tunnel ActiveTunnel) {
@@ -30,6 +38,9 @@ func (r *Registry) Open(tunnel ActiveTunnel) {
 	defer r.mu.Unlock()
 	r.bySubdomain[tunnel.Subdomain] = tunnel
 	r.byID[tunnel.ID] = tunnel.Subdomain
+	if activity := r.stats[tunnel.ID]; activity != nil {
+		activity.threshold = normalizeThreshold(tunnel.ActiveThresholdBytes)
+	}
 }
 func (r *Registry) Get(subdomain string) (ActiveTunnel, bool) {
 	r.mu.RLock()
@@ -85,6 +96,7 @@ func (r *Registry) RecordTraffic(tunnelID string, requestBytes, responseBytes in
 		}
 		r.perUser[userID] = delta
 	}
+	r.recordActivity(tunnelID, r.bySubdomain[subdomain].ActiveThresholdBytes, requestBytes, responseBytes)
 }
 
 func (r *Registry) TrafficMetrics() TrafficMetrics {

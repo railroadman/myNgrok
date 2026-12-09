@@ -57,3 +57,23 @@ func TestRequestLogUsesStructuredFields(t *testing.T) {
 		t.Fatalf("duration is missing: %#v", entry)
 	}
 }
+
+func TestTunnelSubpathsRouteToTunnelsHandler(t *testing.T) {
+	hits := 0
+	tunnels := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits++; w.WriteHeader(http.StatusNoContent) })
+	public := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	handler := NewHandler(slog.Default(), func() bool { return true }, http.NotFoundHandler(), http.NotFoundHandler(), http.NotFoundHandler(), http.NotFoundHandler(), tunnels, http.NotFoundHandler(), public, nil)
+	for _, request := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, "/api/v1/tunnels/x/stats", nil),
+		httptest.NewRequest(http.MethodPatch, "/api/v1/tunnels/x", nil),
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("%s %s: status=%d", request.Method, request.URL.Path, response.Code)
+		}
+	}
+	if hits != 2 {
+		t.Fatalf("hits=%d", hits)
+	}
+}

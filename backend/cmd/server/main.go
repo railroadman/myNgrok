@@ -74,11 +74,11 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		if err != nil {
 			return protocol.TunnelOpenedPayload{}, err
 		}
-		registry.Open(tunnels.ActiveTunnel{ID: tunnel.ID, Subdomain: tunnel.Subdomain, AgentID: agentID, UserID: tunnel.UserID, SessionID: sessionID, LocalAddress: localAddress})
+		registry.Open(tunnels.ActiveTunnel{ID: tunnel.ID, Subdomain: tunnel.Subdomain, AgentID: agentID, UserID: tunnel.UserID, SessionID: sessionID, LocalAddress: localAddress, ActiveThresholdBytes: tunnel.ActiveThresholdBytes})
 		return protocol.TunnelOpenedPayload{TunnelID: tunnel.ID, Subdomain: tunnel.Subdomain, PublicURL: "https://" + tunnel.Subdomain + "." + cfg.PublicBaseDomain}, nil
 	})
 	agentHandler := agents.NewHTTPHandler(agentService, authService)
-	tunnelHandler := tunnels.NewHTTPHandler(tunnelService, authService)
+	tunnelHandler := tunnels.NewHTTPHandler(tunnelService, authService, registry)
 	trafficHandler := traffic.NewHTTPHandler(trafficService, authService)
 	handler := server.NewHandler(logger, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -100,9 +100,9 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		for {
 			select {
 			case <-ticker.C:
-				flushTraffic(context.Background(), registry, trafficService, logger)
+				flushTraffic(context.Background(), registry, trafficService, tunnelService, false, logger)
 			case <-ctx.Done():
-				flushTraffic(context.Background(), registry, trafficService, logger)
+				flushTraffic(context.Background(), registry, trafficService, tunnelService, true, logger)
 				return
 			}
 		}
@@ -134,15 +134,25 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 // flushTraffic persists the traffic accumulated in the registry since the
 // last flush. It is best-effort: a failed flush is logged, not fatal, since
 // losing one interval's worth of counter precision is preferable to
-// crashing the request path.
-func flushTraffic(ctx context.Context, registry *tunnels.Registry, trafficService *traffic.Service, logger *slog.Logger) {
-	if registry == nil || trafficService == nil {
+// crashing the request path. finalizeCurrent also closes the running minute
+// of per-tunnel activity and is set only for the shutdown flush.
+func flushTraffic(ctx context.Context, registry *tunnels.Registry, trafficService *traffic.Service, tunnelService *tunnels.Service, finalizeCurrent bool, logger *slog.Logger) {
+	if registry == nil {
 		return
 	}
-	for userID, delta := range registry.DrainUserDeltas() {
-		metrics := traffic.Metrics{RequestsTotal: delta.RequestsTotal, RequestBytes: delta.RequestBytes, ResponseBytes: delta.ResponseBytes}
-		if err := trafficService.AddDelta(ctx, userID, metrics); err != nil {
-			logger.Error("traffic flush failed", "user_id", userID, "error", err)
+	if trafficService != nil {
+		for userID, delta := range registry.DrainUserDeltas() {
+			metrics := traffic.Metrics{RequestsTotal: delta.RequestsTotal, RequestBytes: delta.RequestBytes, ResponseBytes: delta.ResponseBytes}
+			if err := trafficService.AddDelta(ctx, userID, metrics); err != nil {
+				logger.Error("traffic flush failed", "user_id", userID, "error", err)
+			}
+		}
+	}
+	if tunnelService != nil {
+		for key, delta := range registry.DrainTunnelDeltas(finalizeCurrent) {
+			if err := tunnelService.AddDailyDelta(ctx, key.TunnelID, key.Day, delta); err != nil {
+				logger.Error("tunnel traffic flush failed", "tunnel_id", key.TunnelID, "day", key.Day, "error", err)
+			}
 		}
 	}
 }

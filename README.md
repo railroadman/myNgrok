@@ -15,7 +15,7 @@ Internet ──► Gateway (REST API + WebSocket + public proxy) ──ws──�
   forwards requests to a local port and reconnects with exponential backoff.
 - **Web console** (Vue 3 + TypeScript + Pinia): sign up, issue and revoke agent
   tokens, watch agents, tunnels and traffic.
-- **PostgreSQL** stores users, tokens, agents, tunnels and traffic totals.
+- **PostgreSQL** stores users, tokens, agents, tunnels, traffic totals and daily tunnel stats.
 
 ## Features
 
@@ -25,6 +25,8 @@ Internet ──► Gateway (REST API + WebSocket + public proxy) ──ws──�
 - Access JWT (HS256) + rotating refresh token in an `HttpOnly`, `SameSite=Strict`
   cookie (`__Host-` prefixed outside development).
 - Per-IP rate limiting on auth routes and per-tunnel/per-client limiting on public traffic.
+- Per-tunnel activity stats: daily requests, traffic (GB) and active time for the last
+  30 days; a minute counts as active above a per-tunnel threshold (default 1 MB).
 - Prometheus metrics at `/metrics`, liveness/readiness probes, graceful shutdown.
 - Release script for Linux, macOS and Windows agent binaries.
 
@@ -84,7 +86,8 @@ Copy [`.env.example`](.env.example). The gateway reads:
 
 ## Production deployment
 
-See [docs/deployment.md](docs/deployment.md). In short: put the gateway behind a
+See [docs/deployment.md](docs/deployment.md) for a step-by-step single-host Docker guide and
+[docs/database.md](docs/database.md) for the schema. In short: put the gateway behind a
 TLS-terminating reverse proxy (a [Caddyfile](deploy/caddy/Caddyfile) is
 provided), use a wildcard certificate for `*.<base-domain>`, set real JWT
 secrets, and do not expose `/metrics` publicly. Read the

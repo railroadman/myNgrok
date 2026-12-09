@@ -31,3 +31,21 @@ func TestTunnelsMigrationIsRegisteredAndDefinesRequiredColumns(t *testing.T) {
 		if !strings.Contains(sql, column) { t.Errorf("tunnels migration is missing %q", column) }
 	}
 }
+
+func TestTunnelTrafficDailyMigrationIsRegisteredAndDefinesRequiredColumns(t *testing.T) {
+	var sql string
+	for _, migration := range All {
+		if migration.Version == "007_create_tunnel_traffic_daily" {
+			sql = migration.UpSQL
+			break
+		}
+	}
+	if sql == "" {
+		t.Fatal("tunnel traffic daily migration is not registered")
+	}
+	for _, fragment := range []string{"active_threshold_bytes", "tunnel_traffic_daily", "active_seconds", "request_bytes", "response_bytes", "PRIMARY KEY (tunnel_id, day)"} {
+		if !strings.Contains(sql, fragment) {
+			t.Errorf("tunnel traffic daily migration is missing %q", fragment)
+		}
+	}
+}

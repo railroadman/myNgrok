@@ -71,7 +71,8 @@ func (h *PublicHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "tunnel agent is unavailable", http.StatusBadGateway)
 		return
 	}
-	if err := h.sendRequestBody(r.Context(), tunnel.SessionID, requestID, r.Body); err != nil {
+	requestBytes, err := h.sendRequestBody(r.Context(), tunnel.SessionID, requestID, r.Body)
+	if err != nil {
 		h.sendCancel(tunnel.SessionID, requestID)
 		var maxBytesError *http.MaxBytesError
 		if errors.As(err, &maxBytesError) {
@@ -87,7 +88,7 @@ func (h *PublicHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, response.Error, http.StatusBadGateway)
 			return
 		}
-		h.registry.RecordTraffic(tunnel.ID, r.ContentLength, int64(len(response.Body)))
+		h.registry.RecordTraffic(tunnel.ID, requestBytes, int64(len(response.Body)))
 		for name, values := range withoutHopByHopHeaders(response.Headers) {
 			for _, value := range values {
 				w.Header().Add(name, value)
@@ -109,36 +110,40 @@ const (
 	maxTunnelBodyBytes   = 32 << 20
 )
 
-func (h *PublicHandler) sendRequestBody(ctx context.Context, sessionID, requestID string, body io.Reader) error {
+// sendRequestBody streams the body to the agent and returns the number of
+// body bytes read, which is accurate even when Content-Length is unknown.
+func (h *PublicHandler) sendRequestBody(ctx context.Context, sessionID, requestID string, body io.Reader) (int64, error) {
 	buffer := make([]byte, requestBodyChunkSize)
 	var sequence uint32
+	var total int64
 	for {
 		count, err := body.Read(buffer)
 		if count > 0 {
 			frame, marshalErr := (protocol.BinaryFrame{Type: protocol.RequestBodyChunk, RequestID: requestID, Sequence: sequence, Payload: buffer[:count]}).MarshalBinary()
 			if marshalErr != nil {
-				return marshalErr
+				return total, marshalErr
 			}
 			if !h.sessions.SendBinaryContext(ctx, sessionID, frame) {
-				return fmt.Errorf("tunnel agent is unavailable")
+				return total, fmt.Errorf("tunnel agent is unavailable")
 			}
 			sequence++
+			total += int64(count)
 		}
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
-			return err
+			return total, err
 		}
 	}
 	end, err := json.Marshal(protocol.Envelope{Type: protocol.HTTPRequestEnd, Payload: protocol.HTTPRequestEndPayload{RequestID: requestID}})
 	if err != nil {
-		return err
+		return total, err
 	}
 	if !h.sessions.SendContext(ctx, sessionID, end) {
-		return fmt.Errorf("tunnel agent is unavailable")
+		return total, fmt.Errorf("tunnel agent is unavailable")
 	}
-	return nil
+	return total, nil
 }
 
 func (h *PublicHandler) sendCancel(sessionID, requestID string) {

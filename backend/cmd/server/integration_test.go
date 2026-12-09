@@ -68,5 +68,5 @@ func TestRunMissingDatabase(t *testing.T) {
 func TestFlushTrafficNoop(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	// Should not panic on nil inputs
-	flushTraffic(context.Background(), nil, nil, logger)
+	flushTraffic(context.Background(), nil, nil, nil, false, logger)
 }

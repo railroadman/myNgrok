@@ -25,6 +25,9 @@ var createTunnels string
 //go:embed 006_create_traffic_totals.up.sql
 var createTrafficTotals string
 
+//go:embed 007_create_tunnel_traffic_daily.up.sql
+var createTunnelTrafficDaily string
+
 var All = []Migration{
 	{Version: "001_enable_pgcrypto", UpSQL: enablePGCrypto},
 	{Version: "002_create_auth", UpSQL: createAuth},
@@ -32,4 +35,5 @@ var All = []Migration{
 	{Version: "004_create_agents", UpSQL: createAgents},
 	{Version: "005_create_tunnels", UpSQL: createTunnels},
 	{Version: "006_create_traffic_totals", UpSQL: createTrafficTotals},
+	{Version: "007_create_tunnel_traffic_daily", UpSQL: createTunnelTrafficDaily},
 }

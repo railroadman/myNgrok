@@ -23,6 +23,7 @@ func NewHandler(logger *slog.Logger, ready func() bool, authHandler, agentTokenH
 	mux.Handle("/api/v1/agent/connect", agentConnectHandler)
 	mux.Handle("/api/v1/agents", agentsHandler)
 	mux.Handle("/api/v1/tunnels", tunnelsHandler)
+	mux.Handle("/api/v1/tunnels/", tunnelsHandler)
 	mux.Handle("/api/v1/traffic", trafficHandler)
 	mux.Handle("/", publicHandler)
 	return requestID(requestLog(logger, securityHeaders(cors(corsAllowedOrigins, metrics.Middleware(mux)))))

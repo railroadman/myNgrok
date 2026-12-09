@@ -5,6 +5,7 @@ import DashboardView from '../views/DashboardView.vue'
 import TokensView from '../views/TokensView.vue'
 import AgentsView from '../views/AgentsView.vue'
 import TunnelsView from '../views/TunnelsView.vue'
+import TunnelStatsView from '../views/TunnelStatsView.vue'
 import AppLayout from '../layouts/AppLayout.vue'
 import { useAuthStore } from '../stores/auth'
 
@@ -17,6 +18,7 @@ const router = createRouter({ history: createWebHistory(), routes: [
     { path: 'tokens', component: TokensView },
     { path: 'agents', component: AgentsView },
     { path: 'tunnels', component: TunnelsView },
+    { path: 'tunnels/:id', component: TunnelStatsView },
   ] },
 ] })
 router.beforeEach(async (to) => {
